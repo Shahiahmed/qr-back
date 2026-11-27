@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Establishments\Tables;
 
 use App\Filament\Actions\BlockMenuAction;
+use App\Filament\Actions\CopyMenuAction;
 use App\Filament\Actions\ExtendTrialAction;
 use App\Filament\Actions\GrantPlanAction;
 use App\Models\Establishment;
@@ -162,6 +163,7 @@ class EstablishmentsTable
                     GrantPlanAction::grant(),
                     GrantPlanAction::revoke(),
                     ExtendTrialAction::make(),
+                    CopyMenuAction::make(),
                     BlockMenuAction::block(),
                     BlockMenuAction::unblock(),
                     EditAction::make(),
