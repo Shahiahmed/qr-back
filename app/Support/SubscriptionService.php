@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Models\Establishment;
+use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\SubscriptionRequest;
 use App\Models\User;
@@ -36,11 +38,7 @@ class SubscriptionService
                 ->update(['status' => Subscription::STATUS_CANCELLED]);
 
             $starts = Carbon::now();
-            $ends = match ($plan?->period) {
-                'year' => $starts->copy()->addYear(),
-                'halfyear' => $starts->copy()->addMonths(6),
-                default => $starts->copy()->addMonth(),
-            };
+            $ends = self::periodEnd($plan, $starts);
 
             // forceCreate / forceFill: Subscription and the review columns are
             // intentionally not fillable (never writable from HTTP), but this is
@@ -81,6 +79,60 @@ class SubscriptionService
 
             return $subscription;
         });
+    }
+
+    /**
+     * Manual grant from the admin panel (paid in cash, a gift, a partner):
+     * no request, no referral spend or reward. Replaces the menu's active
+     * grant, same as an approval. `$endsAt` null = open-ended.
+     */
+    public static function grant(Establishment $establishment, Plan $plan, ?Carbon $endsAt): Subscription
+    {
+        return DB::transaction(function () use ($establishment, $plan, $endsAt) {
+            self::closeActive($establishment);
+
+            $subscription = $establishment->subscriptions()->forceCreate([
+                'user_id' => $establishment->user_id,
+                'plan_id' => $plan->id,
+                'status' => Subscription::STATUS_ACTIVE,
+                'starts_at' => Carbon::now(),
+                'ends_at' => $endsAt,
+            ]);
+
+            PublicMenu::forget($establishment->slug);
+
+            return $subscription;
+        });
+    }
+
+    /**
+     * Take the menu's paid plan away: its active grant is closed and access
+     * falls back to the trial window (or none, if the trial is over).
+     */
+    public static function revoke(Establishment $establishment): void
+    {
+        self::closeActive($establishment);
+        PublicMenu::forget($establishment->slug);
+    }
+
+    /** When a grant of this plan bought now ends. */
+    public static function periodEnd(?Plan $plan, ?Carbon $from = null): Carbon
+    {
+        $from = ($from ?? Carbon::now())->copy();
+
+        return match ($plan?->period) {
+            'year' => $from->addYear(),
+            'halfyear' => $from->addMonths(6),
+            default => $from->addMonth(),
+        };
+    }
+
+    private static function closeActive(Establishment $establishment): void
+    {
+        Subscription::query()
+            ->where('establishment_id', $establishment->id)
+            ->where('status', Subscription::STATUS_ACTIVE)
+            ->update(['status' => Subscription::STATUS_CANCELLED]);
     }
 
     /** Reject a request. Leaves any existing subscription untouched. */

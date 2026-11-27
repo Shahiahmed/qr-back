@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Establishments\Tables;
 
 use App\Filament\Actions\BlockMenuAction;
 use App\Filament\Actions\ExtendTrialAction;
+use App\Filament\Actions\GrantPlanAction;
 use App\Models\Establishment;
 use App\Support\Phone;
 use Filament\Actions\Action;
@@ -32,7 +33,7 @@ class EstablishmentsTable
             // Counts + each venue's own grant in one query — no N+1 across the list.
             ->modifyQueryUsing(fn (Builder $query) => $query
                 ->withStarterCounts()
-                ->with(['user', 'currentSubscription']))
+                ->with(['user', 'currentSubscription.plan']))
             ->columns([
                 TextColumn::make('name')
                     ->label('Заведение')
@@ -87,7 +88,10 @@ class EstablishmentsTable
                     })
                     ->description(fn (Establishment $record): ?string => $record->isBlocked()
                         ? 'с '.$record->blocked_at->format('d.m.Y')
-                        : $record->accessEndsAt()?->format('d.m.Y'))
+                        : (collect([
+                            $record->accessSource() === 'subscription' ? $record->currentSubscription?->plan?->name_ru : null,
+                            $record->accessEndsAt()?->format('d.m.Y'),
+                        ])->filter()->implode(' · ') ?: null))
                     ->tooltip(fn (Establishment $record): ?string => $record->blocked_reason),
                 // Bound chat = waiter calls and orders reach the staff. An empty
                 // one is a nudge-worthy owner (the "⋯ → WhatsApp" action is right there).
@@ -155,6 +159,8 @@ class EstablishmentsTable
                         ->visible(fn (Establishment $record): bool => filled($record->user?->phone))
                         ->url(fn (Establishment $record): ?string => Phone::whatsappUrl($record->user?->phone))
                         ->openUrlInNewTab(),
+                    GrantPlanAction::grant(),
+                    GrantPlanAction::revoke(),
                     ExtendTrialAction::make(),
                     BlockMenuAction::block(),
                     BlockMenuAction::unblock(),
