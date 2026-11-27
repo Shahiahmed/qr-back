@@ -40,7 +40,7 @@ class GrantPlanAction
                 return [
                     'plan_id' => $plan?->id,
                     'unlimited' => false,
-                    'ends_at' => SubscriptionService::periodEnd($plan)->format('Y-m-d H:i:s'),
+                    'ends_at' => SubscriptionService::periodEnd($plan)->startOfMinute()->format('Y-m-d H:i:s'),
                 ];
             })
             ->schema([
@@ -54,7 +54,7 @@ class GrantPlanAction
                     ->live()
                     ->afterStateUpdated(function (?string $state, Set $set): void {
                         $plan = $state ? Plan::find($state) : null;
-                        $set('ends_at', SubscriptionService::periodEnd($plan)->format('Y-m-d H:i:s'));
+                        $set('ends_at', SubscriptionService::periodEnd($plan)->startOfMinute()->format('Y-m-d H:i:s'));
                     }),
                 Toggle::make('unlimited')
                     ->label('Бессрочно')
@@ -63,7 +63,10 @@ class GrantPlanAction
                     ->label('Действует до')
                     ->helperText('Подставляется по сроку тарифа от сегодня — можно поменять.')
                     ->seconds(false)
-                    ->minDate(now())
+                    // Midnight, not now(): with minute steps the browser only
+                    // accepts min + N minutes, so a min with seconds (18:57:11)
+                    // rejects every round time.
+                    ->minDate(fn (): string => now()->startOfDay()->format('Y-m-d H:i:s'))
                     ->hidden(fn (Get $get): bool => (bool) $get('unlimited'))
                     ->required(fn (Get $get): bool => ! $get('unlimited')),
             ])
